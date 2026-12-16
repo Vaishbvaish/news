@@ -1,6 +1,6 @@
 name: Bulletin
 # Times are UTC. India is 5:30 ahead: about 7:07 am, 12:07 pm and 8:07 pm.
-# That leaves time for a late start before the 8 am, 1 pm and 9 pm notifications.
+# That leaves time for a late start before the 1 pm and 9 pm notifications (the morning one is quiet).
 on:
   schedule:
     - cron: "37 1 * * *"

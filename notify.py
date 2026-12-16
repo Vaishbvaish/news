@@ -51,6 +51,9 @@ def main():
         return
     newest = json.loads((PUBLIC / "editions.json").read_text(encoding="utf-8"))["editions"][0]
     data = json.loads((PUBLIC / "editions" / newest["id"] / "edition.json").read_text(encoding="utf-8"))
+    if data["edition"] not in config.NOTIFY_AT:
+        print(f"The {data['edition']} bulletin is set to arrive quietly, so no notification was sent.")
+        return
     message, due = compose(data, datetime.now(news.IST))
     response = requests.post("https://ntfy.sh/", json={"topic": topic, **message}, timeout=30)
     if not response.ok:

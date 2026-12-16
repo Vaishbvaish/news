@@ -43,7 +43,7 @@ Video usually stops when the screen locks.
 
 ## When bulletins arrive
 
-Notifications come at 8 am, 1 pm and 9 pm India time. Builds start about 50 minutes earlier, because
+Notifications come at 1 pm and 9 pm India time. The morning bulletin is made too, without a notification. Builds start about 50 minutes earlier, because
 GitHub sometimes starts them late. If one is very late, the notification comes when it is ready.
 The morning bulletin uses news published since 8 pm the night before. The others use only news from that day.
 Refreshing the app shows the newest finished bulletin; it does not collect news itself.

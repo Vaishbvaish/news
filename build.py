@@ -108,7 +108,9 @@ def main():
     EDITIONS.mkdir(exist_ok=True)
 
     earlier = [e for e in load_editions() if e["id"] != edition_id]
-    told = [s["story"] for e in earlier for s in e["segments"] if s["story"]]
+    # A quiet edition today was probably not heard, so its stories are still news.
+    heard = [e for e in earlier if e["edition"] in config.NOTIFY_AT or e["date"] != f"{day:%Y-%m-%d}"]
+    told = [s["story"] for e in heard for s in e["segments"] if s["story"]]
     since = day.replace(hour=0, minute=0, second=0, microsecond=0)
     if edition == "morning":  # papers publish little overnight, so start after last night's bulletin
         since -= timedelta(hours=4)

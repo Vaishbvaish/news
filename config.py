@@ -12,7 +12,8 @@ VOICE_RATE = "+8%"
 
 # When your phone is notified, in India time. Builds start about 50 minutes earlier; if you
 # change these by much, change the build times in .github/workflows/bulletin.yml too.
-NOTIFY_AT = {"morning": "08:00", "afternoon": "13:00", "evening": "21:00"}
+# An edition that isn't listed is made quietly, and the next one may repeat its stories.
+NOTIFY_AT = {"afternoon": "13:00", "evening": "21:00"}
 
 # The app lists only the latest day. Yesterday is kept so its stories are not repeated.
 KEEP_DAYS = 2
