@@ -45,6 +45,7 @@ Video usually stops when the screen locks.
 
 Notifications come at 8 am, 1 pm and 9 pm India time. Builds start about 50 minutes earlier, because
 GitHub sometimes starts them late. If one is very late, the notification comes when it is ready.
+The morning bulletin uses news published since 8 pm the night before. The others use only news from that day.
 Refreshing the app shows the newest finished bulletin; it does not collect news itself.
 To make one immediately: **Actions > Bulletin > Run workflow**.
 
@@ -73,4 +74,4 @@ Open the **Actions** tab and click the newest red run to see which step failed.
 - **Voice errors:** the main voice is a free Microsoft service with no guarantee. If it fails, a backup Google voice is used.
 - **No new runs at all:** open the Bulletin workflow in the Actions tab and choose "Enable workflow".
 
-The news belongs to its publishers. This is for personal use, and every story links to the original.
+The news and photos belong to their publishers; photos load directly from the newspapers' websites. This is for personal use, and every story links to the original.

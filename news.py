@@ -13,8 +13,8 @@ import config
 
 IST = timezone(timedelta(hours=5, minutes=30))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"}
-MAX_AGE_HOURS = 26
 SAME_STORY = 0.24  # cosine similarity above which two articles are the same story
+ALREADY_TOLD = 0.4  # stricter, so real developments in a running story still get through
 STOP = set(
     "a an the and or but of to in on at by for from with as is are was were be been has have had it its this that "
     "these those he she they his her their will would could may can after over amid into more than new says said say "
@@ -51,6 +51,17 @@ def parse_time(entry):
     return when if when.tzinfo else when.replace(tzinfo=IST)
 
 
+def photo(entry, link):
+    """The paper's own picture for the story, at phone size, served from the paper's website."""
+    files = entry.get("enclosures") or entry.get("media_content") or [{}]
+    address = files[0].get("href") or files[0].get("url") or ""
+    number = re.search(r"msid-(\d+)", address) or re.search(r"/(\d+)\.cms", link)
+    if not number:
+        return ""
+    host = "img.etimg.com" if "economictimes" in link else "static.toiimg.com"
+    return f"https://{host}/thumb/msid-{number.group(1)},width-640,height-360,resizemode-75/photo.jpg"
+
+
 def fetch_feed(feed):
     paper, section, url = feed
     try:
@@ -70,6 +81,7 @@ def fetch_feed(feed):
             "title": title,
             "summary": whole_sentences(clean(entry.get("summary"))),
             "link": entry.link.split("?")[0],
+            "image": photo(entry, entry.link),
             "paper": paper,
             "feed_section": section,
             "time": when,
@@ -116,14 +128,16 @@ def partner(story):
 
 def choose_section(story):
     title, text = story["title"], f"{story['title']} {story['summary']}"
+    if re.search(r"Sensex|Nifty|Wall Street|\bstocks?\b|\bmarkets? today\b|\bshares\b", title, re.I):
+        return "markets"
     if re.search(r"\bAI\b|artificial intelligence|OpenAI|Anthropic|Nvidia|data scien", title):
         return "ai"
     deal = r"\bdeals?\b|\bpacts?\b|\bFTA\b|\bCEPA\b|tariff|bilateral|agreement|\bties\b"
     if re.search(r"\bIndia|\bModi\b|Jaishankar|Goyal", text) and re.search(ABROAD, text) and re.search(deal, title):
         return "deals"
-    if story["feed_section"]:
+    if story["feed_section"] and story["feed_section"] != "deals":  # that feed carries plenty besides deals
         return story["feed_section"]
-    matches = {key: len(re.findall(rule, text, re.I)) for key, rule in config.BOOST.items()}
+    matches = {key: len(re.findall(rule, text, re.I)) for key, rule in config.BOOST.items() if key != "deals"}
     best = max(matches, key=matches.get)
     return best if matches[best] else None
 
@@ -146,13 +160,13 @@ def score(story, now):
     return value
 
 
-def gather(now):
+def gather(now, since, told):
+    """Stories published after `since`, leaving out those told in earlier bulletins."""
     with ThreadPoolExecutor(8) as pool:
         batches = list(pool.map(fetch_feed, config.FEEDS))
     by_link = {}
     for story in (s for batch in batches for s in batch):
-        age = (now - story["time"]).total_seconds() / 3600
-        if not -3 <= age <= MAX_AGE_HOURS or re.search(config.BLOCK, story["title"], re.I):
+        if not since <= story["time"] <= now + timedelta(hours=1) or re.search(config.BLOCK, story["title"], re.I):
             continue
         article = re.search(r"/(\d+)\.cms", story["link"])
         key = article.group(1) if article else story["link"]
@@ -164,7 +178,10 @@ def gather(now):
             old["feed_section"] = old["feed_section"] or story["feed_section"]
             old["rank"] = min(old["rank"], story["rank"])
     stories = list(by_link.values())
-    add_vectors(stories)
+    add_vectors(stories + told)
+    told_links = {t["link"] for t in told}
+    stories = [s for s in stories if s["link"] not in told_links
+               and all(similarity(s, t) < ALREADY_TOLD for t in told)]
     for story in stories:
         alike = [o for o in stories if o is not story and similarity(story, o) > 0.2]
         story["coverage"] = 1 + len(alike)
@@ -192,9 +209,8 @@ def fill_summary(story):
                 story["summary"] = text
 
 
-def pick(stories, already_covered):
+def pick(stories):
     """Choose the bulletin: best stories per section, never two versions of one event."""
-    covered = {link for link in already_covered}
     chosen, spare = [], []
 
     def too_many(story):  # one big deal should not fill the whole section
@@ -202,7 +218,7 @@ def pick(stories, already_covered):
         return story["section"] == "deals" and len(same) >= 2
 
     for key, _, _, quota in config.SECTIONS:
-        pool = [s for s in stories if s["section"] == key and s["link"] not in covered]
+        pool = [s for s in stories if s["section"] == key and s["score"] >= config.MIN_SCORE]
         taken = 0
         for story in pool:
             if any(similarity(story, c) > SAME_STORY for c in chosen) or too_many(story):
@@ -246,6 +262,13 @@ def more_headlines(stories, chosen, per_section=8):
                 shown.append(story)
                 taken += 1
     return result
+
+
+def clock(when, day):
+    """'9:05 am', with the weekday added when it isn't from the bulletin's own day."""
+    when = when.astimezone(IST)
+    text = f"{when.hour % 12 or 12}:{when:%M} {'am' if when.hour < 12 else 'pm'}"
+    return text if when.date() == day.date() else f"{when:%a} {text}"
 
 
 def speakable(text):

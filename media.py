@@ -29,7 +29,7 @@ SKIES = {
 
 def run_ffmpeg(args, data=None):
     result = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args],
-                            input=data, capture_output=True)
+                            input=data if data is not None else b"", capture_output=True, timeout=900)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors="replace")[-1500:])
     return result.stdout
@@ -40,11 +40,12 @@ def run_ffmpeg(args, data=None):
 async def _edge(text, voice):
     audio, cues = b"", []
     talk = edge_tts.Communicate(text, voice, rate=config.VOICE_RATE, boundary="SentenceBoundary")
-    async for chunk in talk.stream():
-        if chunk["type"] == "audio":
-            audio += chunk["data"]
-        elif chunk["type"] == "SentenceBoundary":
-            cues.append([chunk["offset"] / 1e7, chunk["text"]])
+    async with asyncio.timeout(90):
+        async for chunk in talk.stream():
+            if chunk["type"] == "audio":
+                audio += chunk["data"]
+            elif chunk["type"] == "SentenceBoundary":
+                cues.append([chunk["offset"] / 1e7, chunk["text"]])
     if not audio or not cues:
         raise RuntimeError("the voice service returned nothing")
     return audio, cues
@@ -115,41 +116,88 @@ def fit(text, sizes, weight, width, limit, max_lines):
     return face, lines, size
 
 
-def arc_point(progress):
-    """The sun's path: left horizon to right horizon, peaking in the middle."""
-    angle = math.pi * (1 - progress)
-    return W / 2 + 372 * math.cos(angle), 282 - 190 * math.sin(angle)
+SCENE = (400, 190)  # the same drawing units as the scene in web/app.js
+BIRDS = [(92, 52, 8), (112, 42, 6), (300, 64, 7)]
+KITES = [(84, 62, "#E5482F"), (322, 48, "#10324A")]
+STARS = [(38, 40, 1.4), (70, 88, 1), (104, 24, 1.2), (150, 56, .9), (186, 16, 1.4), (232, 70, 1), (262, 30, 1.3),
+         (300, 82, 1), (330, 22, 1.1), (366, 60, 1.4)]
 
 
-def draw_frame(sky, label, headline, caption, source, progress):
+def sun_at(progress):
+    return 20 + 360 * progress, 165 - 135 * math.sin(math.pi * progress)
+
+
+def draw_scene(edition, city, progress):
+    """The sun crosses a city in which every story is a building; heard stories have lit windows."""
+    sky, zoom = SKIES[edition], 2 * W / SCENE[0]  # drawn at double size, then halved for smooth edges
+    image = Image.new("RGB", (2 * W, round(SCENE[1] * zoom)), sky["sky"])
+    draw = ImageDraw.Draw(image)
+
+    def at(*numbers):
+        return [n * zoom for n in numbers]
+
+    if edition == "evening":
+        for x, y, r in STARS:
+            draw.ellipse(at(x - r, y - r, x + r, y + r), fill=sky["ink"])
+    elif edition == "morning":
+        for x, y, r in BIRDS:
+            for side in (x - r, x + r):
+                draw.arc(at(side - r, y - r / 2, side + r, y + r), 200, 340, fill=sky["ink"], width=round(1.3 * zoom))
+    else:
+        for x, y, colour in KITES:
+            draw.line(at(x, y + 11, x + 5, y + 22, x - 1, y + 32, x + 4, y + 42), fill=sky["ink"], width=round(.8 * zoom))
+            draw.polygon(at(x, y - 12, x + 10, y, x, y + 12, x - 10, y), fill=colour)
+    x, y = sun_at(progress)
+    draw.ellipse(at(x - 17, y - 17, x + 17, y + 17), fill=sky["sun"])
+
+    for start, end, height, roof in city:
+        left, right = 20 + 360 * start + 1, 20 + 360 * end - 1
+        top, middle, width = 190 - 88 * height, (left + right) / 2, right - left
+        now = start <= progress < end
+        wall = sky["ink"] if now else sky["line"]
+        draw.rectangle(at(left, top, right, 190), fill=wall)
+        if roof == 1:
+            draw.pieslice(at(left, top - width / 2, right, top + width / 2), 180, 360, fill=wall)
+        elif roof == 2:
+            for step in (1, 2, 3):
+                inset = width * step / 8
+                draw.rectangle(at(left + inset, top - 4 * step, right - inset, top), fill=wall)
+        elif roof == 3:
+            draw.line(at(middle, top - 16, middle, top), fill=wall, width=round(1.5 * zoom))
+        elif roof == 4:
+            draw.polygon(at(left, top, right, top - 9, right, top), fill=wall)
+        pane = sky["sun"] if progress >= start else sky["sky"]
+        columns = max(1, int((width - 3) // 6))
+        edge = middle - (columns * 6 - 3) / 2
+        for row in range(int((190 - top - 8) // 9)):
+            for column in range(columns):
+                px, py = edge + column * 6, top + 6 + row * 9
+                draw.rectangle(at(px, py, px + 3, py + 4), fill=pane)
+    return image.resize((W, image.height // 2), Image.LANCZOS)
+
+
+def draw_frame(edition, city, label, headline, caption, source, progress):
+    sky = SKIES[edition]
     image = Image.new("RGB", (W, H), sky["sky"])
     draw = ImageDraw.Draw(image)
-    path = [arc_point(i / 120) for i in range(121)]
-    draw.line(path, fill=sky["line"], width=5, joint="curve")
-    done = [p for i, p in enumerate(path) if i / 120 <= progress] + [arc_point(progress)]
-    if len(done) > 1:
-        draw.line(done, fill=sky["ink"], width=5, joint="curve")
-    x, y = arc_point(progress)
-    # Draw the sun at 4x and shrink it, for a smooth edge.
-    sun = Image.new("L", (256, 256), 0)
-    ImageDraw.Draw(sun).ellipse((4, 4, 251, 251), fill=255)
-    sun = sun.resize((64, 64), Image.LANCZOS)
-    image.paste(sky["sun"], (int(x - 32), int(y - 32)), sun)
+    scene = draw_scene(edition, city, progress)
+    image.paste(scene, (0, 0))
+    draw.rectangle((0, scene.height, W, scene.height + 5), fill=sky["ink"])
 
-    draw.text((W / 2, 262), label, font=font(34, 600), fill=sky["ink"], anchor="ms")
-    face, lines, size = fit(headline, (78, 70, 62, 54, 47), 750, 88, W - 112, 5)
-    y = 350 + size * 0.72
+    draw.text((56, 478), label, font=font(32, 600), fill=sky["ink"], anchor="ls")
+    face, lines, size = fit(headline, (72, 64, 56, 48, 42), 750, 88, W - 112, 4)
+    y = 506 + size * 0.72
     for line in lines:
         draw.text((56, round(y)), line, font=face, fill=sky["ink"], anchor="ls")
         y += size * 1.08
     if caption:
-        face, lines, size = fit(caption, (42, 38, 34, 30, 27), 450, 100, W - 112, 6)
-        y = H - 100 - (len(lines) - 1) * size * 1.28
+        face, lines, size = fit(caption, (40, 36, 32, 28, 25), 450, 100, W - 112, 5)
+        y = H - 96 - (len(lines) - 1) * size * 1.28
         for line in lines:
             draw.text((56, round(y)), line, font=face, fill=sky["ink"], anchor="ls")
             y += size * 1.28
     if source:
-        draw.text((56, H - 40), source, font=font(26, 600), fill=sky["ink"], anchor="ls")
+        draw.text((56, H - 38), source, font=font(26, 600), fill=sky["ink"], anchor="ls")
     return image
 
 

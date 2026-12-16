@@ -14,8 +14,8 @@ VOICE_RATE = "+8%"
 # change these by much, change the build times in .github/workflows/bulletin.yml too.
 NOTIFY_AT = {"morning": "08:00", "afternoon": "13:00", "evening": "21:00"}
 
-# Audio and video older than this many days are deleted.
-KEEP_DAYS = 3
+# The app lists only the latest day. Yesterday is kept so its stories are not repeated.
+KEEP_DAYS = 2
 
 ET = "https://economictimes.indiatimes.com"
 TOI = "https://timesofindia.indiatimes.com"
@@ -69,7 +69,12 @@ BLOCK = (
     r"gold price outlook|quote of the day|optical illusion|lottery|social security|"
     r"cricket|\bIPL\b|football|hockey|world cup|bollywood|box office|actor|actress|celebrity|Netflix|"
     r"court (?:upholds|backs|awards|restores|rejects|rules)[^.]*(?:\bman\b|woman|farm|pension|will\b)|"
+    r"\bRSI\b|\bDMAs?\b|breakout|\baffairs? with|iron rod|techie|murder|stabbed|\brape|divorce|widow|"
+    r"\bITAT\b|angry bird|love story|viral|netizens|"
     r"news wrap|selfie|Stock Market Highlights|outside \w+ Kapoor|newsletter|web stories|who is |morning brief"
 )
+# Stories scoring below this are left out, even if a section ends up short.
+MIN_SCORE = 4.5
+
 # Allowed, but ranked lower: explainers, opinion, questions.
 DEMOTE = r"\?|explained|explainer|key (?:points|things|facts|milestones)|FAQ|\bguide\b|opinion|here's|here are|how \w+ |^\d+ "

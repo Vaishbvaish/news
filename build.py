@@ -1,7 +1,7 @@
 """Build one edition: python build.py [morning|afternoon|evening]
 
 Everything the website needs ends up in ./public. Earlier editions already there are kept
-for KEEP_DAYS and are used to avoid repeating stories.
+for KEEP_DAYS, unlisted once the day is over, and are used to avoid repeating stories.
 """
 import json
 import shutil
@@ -61,25 +61,35 @@ def record(segments):
     return samples, len(samples) / 2 / media.RATE
 
 
-def film(segments, total, sky):
+def skyline(segments, total):
+    """One building per story: [first moment, last moment, height, roof], all but roof from 0 to 1."""
+    city = []
+    for number, (segment, following) in enumerate(zip(segments, segments[1:])):
+        if segment["story"]:
+            height = 0.45 + 0.55 * ((number * 0.618) % 1)
+            city.append([round(segment["start"] / total, 4), round(following["start"] / total, 4),
+                         round(height, 2), number * 7 % 5])
+    return city
+
+
+def film(segments, total, edition, city, day):
     frames = []
     for segment, following in zip(segments, segments[1:] + [None]):
         end = following["start"] if following else total
         starts = [segment["start"] if frames else 0] + [at for at, _ in segment["cues"][1:]]
         source = ""
         if segment["story"]:
-            when = segment["story"]["time"]
-            source = f"{segment['story']['paper']}, {when.day} {when:%b}"
+            source = f"{segment['story']['paper']}, {news.clock(segment['story']['time'], day)}"
         for (_, caption), begin, finish in zip(segment["cues"], starts, starts[1:] + [end]):
             # The spoken headline is already on screen in large type.
             shown = "" if news.speakable(segment["headline"]).rstrip(".")[:40] in caption else caption
             frames.append((max(finish - begin, 0.1), media.draw_frame(
-                sky, segment["label"], segment["headline"], shown, source, begin / total)))
+                edition, city, segment["label"], segment["headline"], shown, source, begin / total)))
     return frames
 
 
 def for_web(story):
-    return {"title": story["title"], "summary": story["summary"], "link": story["link"],
+    return {"title": story["title"], "summary": story["summary"], "link": story["link"], "image": story["image"],
             "paper": story["paper"], "section": story["section"], "time": story["time"].isoformat()}
 
 
@@ -98,11 +108,14 @@ def main():
     EDITIONS.mkdir(exist_ok=True)
 
     earlier = [e for e in load_editions() if e["id"] != edition_id]
-    covered = {s["story"]["link"] for e in earlier for s in e["segments"] if s["story"]}
+    told = [s["story"] for e in earlier for s in e["segments"] if s["story"]]
+    since = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    if edition == "morning":  # papers publish little overnight, so start after last night's bulletin
+        since -= timedelta(hours=4)
 
     print("Collecting the news")
-    stories = news.gather(now)
-    chosen = news.pick(stories, covered)
+    stories = news.gather(now, since, told)
+    chosen = news.pick(stories)
     print(f"  {len(stories)} candidates, {len(chosen)} chosen")
     if len(chosen) < 5:
         sys.exit("Too few stories were found. The feeds may be down; the previous edition stays live.")
@@ -110,11 +123,12 @@ def main():
     segments = write_script(chosen, edition, day)
     print("Recording")
     samples, total = record(segments)
+    city = skyline(segments, total)
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)
         media.write_mp3(samples, temp / "bulletin.mp3", f"{edition.capitalize()} bulletin, {day.day} {day:%b %Y}")
         print("Making the video")
-        media.write_video(film(segments, total, media.SKIES[edition]), temp / "bulletin.mp3",
+        media.write_video(film(segments, total, edition, city, day), temp / "bulletin.mp3",
                           temp / "bulletin.mp4", temp)
         folder = EDITIONS / edition_id
         folder.mkdir(exist_ok=True)
@@ -123,7 +137,7 @@ def main():
 
     data = {
         "id": edition_id, "edition": edition, "date": f"{day:%Y-%m-%d}", "built": now.isoformat(timespec="seconds"),
-        "duration": round(total, 2),
+        "duration": round(total, 2), "skyline": city,
         "segments": [{"label": s["label"], "headline": s["headline"], "start": s["start"], "cues": s["cues"],
                       "story": for_web(s["story"]) if s["story"] else None} for s in segments],
         "more": [for_web(s) for s in news.more_headlines(stories, chosen)],
@@ -135,6 +149,7 @@ def main():
         if old.is_dir() and old.name < oldest:
             shutil.rmtree(old)
     index = [{k: e[k] for k in ("id", "edition", "date", "built", "duration")} for e in load_editions()]
+    index = [e for e in index if e["date"] == index[0]["date"]]
     (PUBLIC / "editions.json").write_text(json.dumps({
         "editions": index, "sections": {key: name for key, name, *_ in config.SECTIONS}}), encoding="utf-8")
     print(f"Done: {edition_id}, {total / 60:.1f} minutes")
