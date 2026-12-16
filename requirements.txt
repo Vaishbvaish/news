@@ -1,0 +1,7 @@
+edge-tts>=7.2
+gTTS>=2.5
+feedparser>=6.0.11
+imageio-ffmpeg>=0.5
+pillow>=10
+requests>=2.31
+tzdata

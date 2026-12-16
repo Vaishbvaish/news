@@ -1,0 +1,57 @@
+name: Bulletin
+# Times are UTC. India is 5:30 ahead: about 7:07 am, 12:07 pm and 8:07 pm.
+# That leaves time for a late start before the 8 am, 1 pm and 9 pm notifications.
+on:
+  schedule:
+    - cron: "37 1 * * *"
+    - cron: "37 6 * * *"
+    - cron: "37 14 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+concurrency: bulletin
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Bring back recent editions
+        run: |
+          if git fetch --depth 1 origin gh-pages; then
+            mkdir -p public && git archive FETCH_HEAD | tar -x -C public
+          fi
+      - name: Build the bulletin
+        run: python build.py
+      - name: Publish
+        # One fresh commit each time, so old recordings never pile up in the repository.
+        run: |
+          cd public
+          touch .nojekyll
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Bulletin $(date -u +%F\ %H:%M)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Notify
+        if: github.event_name != 'push'
+        run: python notify.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - name: Keep the schedule switched on
+        # GitHub pauses schedules after 60 quiet days. This resets that timer.
+        if: always()
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/bulletin.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
