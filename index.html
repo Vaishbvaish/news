@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>News: your daily bulletin</title>
+<meta name="description" content="The news that matters, spoken, three times a day.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#2B1E4F">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-sky="evening">
+<header>
+  <h1>News</h1>
+  <label class="pick">Bulletin <select id="editions"></select></label>
+</header>
+
+<main>
+  <section id="player" aria-label="Bulletin player">
+    <div id="stage">
+      <svg id="scene" viewBox="0 0 400 190" aria-hidden="true"></svg>
+      <img id="photo" alt="" hidden referrerpolicy="no-referrer">
+      <p id="label"></p>
+      <h2 id="headline">Loading the latest bulletin</h2>
+      <p id="caption"></p>
+    </div>
+    <video id="video" playsinline preload="none" hidden></video>
+    <audio id="audio" preload="metadata"></audio>
+
+    <div id="controls">
+      <div class="seek">
+        <span id="now">0:00</span>
+        <input id="seek" type="range" min="0" max="100" step="1" value="0" aria-label="Position in bulletin">
+        <span id="total">0:00</span>
+      </div>
+      <div class="buttons">
+        <button id="speed" aria-label="Playback speed">1×</button>
+        <button id="previous" aria-label="Previous story"><svg viewBox="0 0 24 24"><path d="M19 5v14L8 12zM5 5h2v14H5z"/></svg></button>
+        <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="playicon" d="M7 4v16l13-8z"/></svg></button>
+        <button id="next" aria-label="Next story"><svg viewBox="0 0 24 24"><path d="M5 5v14l11-7zM17 5h2v14h-2z"/></svg></button>
+        <button id="mode" aria-pressed="false">Video</button>
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Stories">
+    <p id="collected"></p>
+    <div id="stories"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
